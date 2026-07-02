@@ -2,9 +2,9 @@
 #include <vector>
 #include <cmath>
 #include <fstream>
-#include <iomanip>
+#include <string>
+#include <cstdlib>
 
-// Структура для сохранения WAV файла
 struct WAVHeader {
     char riff[4] = {'R', 'I', 'F', 'F'};
     uint32_t fileSize;
@@ -33,7 +33,6 @@ public:
     }
 
     float process() {
-        // линейная интерполяция между соседними отсчётами
         int i0 = static_cast<int>(phase_);
         int i1 = (i0 + 1) % tableSize_;
         float frac = phase_ - i0;
@@ -54,7 +53,6 @@ private:
     double phaseInc_ = 0.0;
 };
 
-// Функция для генерации синусоидальной таблицы
 std::vector<float> generateSineTable(size_t size) {
     std::vector<float> table(size);
     for (size_t i = 0; i < size; ++i) {
@@ -71,7 +69,34 @@ std::vector<float> generateSawTable(size_t size){
     return table;
 }
 
-// Функция для сохранения WAV файла
+std::vector<float> generateSquareTable(size_t size) {
+    std::vector<float> table(size);
+    for (size_t i = 0; i < size; ++i) {
+        table[i] = i < size / 2 ? 1.0f : -1.0f;
+    }
+    return table;
+}
+
+std::vector<float> generateTriangleTable(size_t size) {
+    std::vector<float> table(size);
+    for (size_t i = 0; i < size; ++i) {
+        float phase = static_cast<float>(i) / size;
+        table[i] = 4.0f * std::abs(phase - 0.5f) - 1.0f;
+    }
+    return table;
+}
+
+std::vector<float> generateWaveTable(const std::string& waveform, size_t size) {
+    if (waveform == "sine") return generateSineTable(size);
+    if (waveform == "saw") return generateSawTable(size);
+    if (waveform == "square") return generateSquareTable(size);
+    if (waveform == "triangle") return generateTriangleTable(size);
+
+    std::cerr << "bad wave: " << waveform << "\n";
+    std::cerr << "try sine/saw/square/triangle\n";
+    std::exit(1);
+}
+
 void saveWAV(const std::string& filename, const std::vector<int16_t>& samples, uint32_t sampleRate) {
     WAVHeader header;
     header.sampleRate = sampleRate;
@@ -84,35 +109,31 @@ void saveWAV(const std::string& filename, const std::vector<int16_t>& samples, u
     file.write(reinterpret_cast<char*>(&header), sizeof(WAVHeader));
     file.write(reinterpret_cast<const char*>(samples.data()), samples.size() * 2);
     file.close();
-    std::cout << "Файл сохранён: " << filename << std::endl;
+    std::cout << "wrote " << filename << "\n";
 }
 
-int main() {
+int main(int argc, char* argv[]) {
     const double sampleRate = 44100.0;
     const size_t tableSize = 256;
     const double duration = 2.0; // 2 секунды
     const double frequency = 440.0; // A4 нота
+    const std::string waveform = argc > 1 ? argv[1] : "sine";
+    const std::string outputFilename = waveform + ".wav";
 
-    // Генерируем синусоидальную таблицу
-    auto table = generateSawTable(tableSize);
+    auto table = generateWaveTable(waveform, tableSize);
 
-    // Создаём осциллятор
     WavetableOscillator osc(table, sampleRate);
     osc.setFrequency(frequency);
 
-    // Генерируем аудио сэмплы
     size_t numSamples = static_cast<size_t>(sampleRate * duration);
     std::vector<int16_t> samples(numSamples);
 
     for (size_t i = 0; i < numSamples; ++i) {
         float sample = osc.process();
-        // Конвертируем в int16 (-32768 до 32767)
-        samples[i] = static_cast<int16_t>(sample * 32767.0 * 0.8); // 0.8 для защиты от перегруза
+        samples[i] = static_cast<int16_t>(sample * 32767.0 * 0.8);
     }
 
-    // Сохраняем в WAV файл
-    saveWAV("sawwave.wav", samples, static_cast<uint32_t>(sampleRate));
+    saveWAV(outputFilename, samples, static_cast<uint32_t>(sampleRate));
 
-    std::cout << "Готово! Проиграйте output.wav" << std::endl;
     return 0;
 }
